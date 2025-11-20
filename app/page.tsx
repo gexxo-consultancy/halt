@@ -512,8 +512,10 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="I'm feeling..."
-                className="w-full h-32 p-4 border-0 rounded-xl placeholder:text-stone-400 focus:ring-2 transition-all resize-none"
-                style={{ backgroundColor: BRAND.cream, color: BRAND.darkGrey, ringColor: BRAND.teal }}
+                // FIX: Moved custom color logic into the className using Tailwind's arbitrary values
+                className={`w-full h-32 p-4 border-0 rounded-xl placeholder:text-stone-400 focus:ring-2 transition-all resize-none focus:ring-[${BRAND.teal}]`}
+                // FIX: Removed 'ringColor' which was causing the crash
+                style={{ backgroundColor: BRAND.cream, color: BRAND.darkGrey }}
               />
 
               <button 
