@@ -4,6 +4,17 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "HALT Journal",
   description: "A simple, loving pause to come back to yourself. Daily check-ins for your 90-day journey.",
+  // This tells Google/Bing/Yahoo to completely ignore this site
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    googleBot: {
+      index: false,
+      follow: false,
+      noimageindex: true,
+    },
+  },
 };
 
 export default function RootLayout({
