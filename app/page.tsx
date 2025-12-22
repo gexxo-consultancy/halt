@@ -39,7 +39,7 @@ import {
   Download
 } from 'lucide-react';
 
-// --- TypeScript Definitions (Fixes the red errors) ---
+// --- TypeScript Definitions ---
 declare global {
   interface Window {
     __firebase_config?: string;
@@ -50,8 +50,6 @@ declare global {
 
 // --- Firebase Configuration ---
 
-// 1. LOCAL CONFIGURATION (For when you deploy to Vercel/Netlify)
-// You must replace these placeholders with your actual Firebase project keys.
 const localFirebaseConfig = {
   apiKey: "AIzaSyBzuuyFOT0CswIvgzj5tHGifNqDn2qijqA",
   authDomain: "halt-journal.firebaseapp.com",
@@ -61,18 +59,17 @@ const localFirebaseConfig = {
   appId: "1:370897190284:web:197b3d8220e3ed1d9f6aa9"
 };
 
-// 2. INITIALIZATION LOGIC
-// We use 'any' type here to prevent TypeScript strict mode errors
+// --- INITIALIZATION LOGIC ---
 let app: any = null;
 let auth: any = null;
 let db: any = null;
 let appId = 'halt-journal'; 
 
+// Initialize immediately if in browser environment
 if (typeof window !== 'undefined') {
   try {
     let configToUse = localFirebaseConfig;
 
-    // Check if we are running in the AI Previewer
     if (typeof window.__firebase_config !== 'undefined') {
        try {
          configToUse = JSON.parse(window.__firebase_config || '{}');
@@ -84,7 +81,6 @@ if (typeof window !== 'undefined') {
        }
     }
 
-    // Initialize Firebase (preventing duplicates)
     if (!getApps().length) {
       app = initializeApp(configToUse);
     } else {
@@ -118,6 +114,8 @@ const InstallBanner = ({ onOpenInstallGuide }: { onOpenInstallGuide: () => void 
 
   useEffect(() => {
     const checkStandalone = () => {
+      // Safety check for navigator in SSR
+      if (typeof window === 'undefined') return false;
       return (window.matchMedia('(display-mode: standalone)').matches) || 
              ((window.navigator as any).standalone) || 
              document.referrer.includes('android-app://');
@@ -209,7 +207,7 @@ const InstallModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
 // 3. Navigation / Layout
 const Layout = ({ children, user, activeTab, setActiveTab, showInstallGuide }: any) => (
   <div className="min-h-screen font-poppins flex flex-col max-w-md mx-auto shadow-2xl border-x border-stone-200" style={{ backgroundColor: BRAND.cream, color: BRAND.darkGrey }}>
-    {/* Google Fonts Import via dangerouslySetInnerHTML to avoid 'jsx' attribute errors */}
+    {/* Google Fonts Import */}
     <style dangerouslySetInnerHTML={{__html: `
         @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Poppins:wght@300;400;500;600&family=Sacramento&display=swap');
         
@@ -217,7 +215,6 @@ const Layout = ({ children, user, activeTab, setActiveTab, showInstallGuide }: a
         .font-poppins { font-family: 'Poppins', sans-serif; }
         .font-script { font-family: 'Sacramento', cursive; }
         
-        /* Custom scrollbar for webkit */
         ::-webkit-scrollbar { width: 6px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: #ddd; border-radius: 3px; }
@@ -238,7 +235,7 @@ const Layout = ({ children, user, activeTab, setActiveTab, showInstallGuide }: a
         }
     `}} />
 
-    {/* Header with Logo Reconstruction */}
+    {/* Header */}
     <header className="bg-white p-4 sticky top-0 z-10 border-b border-stone-100 flex justify-center items-center h-20">
       <div className="flex items-center gap-3">
         <div className="flex flex-col items-start">
@@ -297,7 +294,6 @@ const NavBtn = ({ icon: Icon, label, active, onClick }: any) => (
 
 // 4. Today's Dashboard
 const TodayView = ({ userId, onCheckIn }: any) => {
-  // Use state for dateKey to avoid hydration mismatch
   const [dateKey, setDateKey] = useState('');
   const [entries, setEntries] = useState<any>({});
   const [loading, setLoading] = useState(true);
@@ -307,20 +303,30 @@ const TodayView = ({ userId, onCheckIn }: any) => {
   }, []);
 
   useEffect(() => {
-    if (!userId || !dateKey) return;
-    const q = query(collection(db, 'artifacts', appId, 'users', userId, 'checkins'));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const todaysData: any = {};
-      snapshot.forEach((doc) => {
-        const data = doc.data();
-        if (data.date === dateKey) {
-          todaysData[data.timeOfDay] = data;
-        }
+    // FIX: Added 'db' to the check here. If DB isn't ready, we don't run the query.
+    if (!userId || !dateKey || !db) return;
+
+    try {
+      const q = query(collection(db, 'artifacts', appId, 'users', userId, 'checkins'));
+      const unsubscribe = onSnapshot(q, (snapshot) => {
+        const todaysData: any = {};
+        snapshot.forEach((doc) => {
+          const data = doc.data();
+          if (data.date === dateKey) {
+            todaysData[data.timeOfDay] = data;
+          }
+        });
+        setEntries(todaysData);
+        setLoading(false);
+      }, (error) => {
+        console.error("Snapshot error", error);
+        setLoading(false); // Ensure we stop loading on error
       });
-      setEntries(todaysData);
+      return () => unsubscribe();
+    } catch (err) {
+      console.error("Error setting up listener:", err);
       setLoading(false);
-    }, (error) => console.error("Auth error", error));
-    return () => unsubscribe();
+    }
   }, [userId, dateKey]);
 
   const TimeCard = ({ time, icon: Icon, title, subtitle, iconColor, bgClass }: any) => {
@@ -367,7 +373,7 @@ const TodayView = ({ userId, onCheckIn }: any) => {
     );
   };
 
-  if (loading || !dateKey) return <div className="p-8 text-center opacity-50">Loading your space...</div>;
+  if (loading || !dateKey) return <div className="p-8 text-center opacity-50 font-poppins">Loading your space...</div>;
 
   return (
     <div className="p-4 space-y-6">
@@ -424,6 +430,12 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
   if (!isOpen) return null;
 
   const handleSave = async () => {
+    // FIX: Added guard for db
+    if (!db) {
+      alert("Cannot save right now - database not connected.");
+      return;
+    }
+
     setIsSaving(true);
     const dateKey = new Date().toISOString().split('T')[0];
     const docId = `${dateKey}-${timeOfDay}`;
@@ -439,6 +451,7 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
       onClose();
     } catch (e) {
       console.error("Error saving", e);
+      alert("Error saving check-in. Please try again.");
     } finally {
       setIsSaving(false);
     }
@@ -512,10 +525,8 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="I'm feeling..."
-                // FIX: Moved custom color logic into the className using Tailwind's arbitrary values
-                className={`w-full h-32 p-4 border-0 rounded-xl placeholder:text-stone-400 focus:ring-2 transition-all resize-none focus:ring-[${BRAND.teal}]`}
-                // FIX: Removed 'ringColor' which was causing the crash
-                style={{ backgroundColor: BRAND.cream, color: BRAND.darkGrey }}
+                className="w-full h-32 p-4 border-0 rounded-xl placeholder:text-stone-400 focus:ring-2 transition-all resize-none"
+                style={{ backgroundColor: BRAND.cream, color: BRAND.darkGrey, outlineColor: BRAND.teal }}
               />
 
               <button 
@@ -547,20 +558,30 @@ const JournalView = ({ userId }: any) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!userId) return;
-    const q = query(
-      collection(db, 'artifacts', appId, 'users', userId, 'checkins'),
-      orderBy('date', 'desc'),
-      limit(90)
-    );
+    // FIX: Added !db check
+    if (!userId || !db) return;
     
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data: any[] = [];
-      snapshot.forEach((doc) => data.push(doc.data()));
-      setEntries(data);
+    try {
+      const q = query(
+        collection(db, 'artifacts', appId, 'users', userId, 'checkins'),
+        orderBy('date', 'desc'),
+        limit(90)
+      );
+      
+      const unsubscribe = onSnapshot(q, (snapshot) => {
+        const data: any[] = [];
+        snapshot.forEach((doc) => data.push(doc.data()));
+        setEntries(data);
+        setLoading(false);
+      }, (error) => {
+        console.error("Journal load error", error);
+        setLoading(false);
+      });
+      return () => unsubscribe();
+    } catch(err) {
+      console.error("Journal setup error", err);
       setLoading(false);
-    }, (error) => console.error(error));
-    return () => unsubscribe();
+    }
   }, [userId]);
 
   const grouped = useMemo(() => {
@@ -572,7 +593,7 @@ const JournalView = ({ userId }: any) => {
     return groups;
   }, [entries]);
 
-  if (loading) return <div className="p-8 text-center opacity-50">Loading journal...</div>;
+  if (loading) return <div className="p-8 text-center opacity-50 font-poppins">Loading journal...</div>;
 
   return (
     <div className="p-4 space-y-6">
@@ -618,7 +639,8 @@ const GuideView = ({ showInstallGuide }: any) => {
   const [permission, setPermission] = useState('default');
 
   useEffect(() => {
-    if ('Notification' in window) {
+    // FIX: Safety check for Notification API
+    if (typeof window !== 'undefined' && 'Notification' in window) {
       setPermission(Notification.permission);
     }
   }, []);
@@ -653,7 +675,7 @@ const GuideView = ({ showInstallGuide }: any) => {
 
   return (
     <div className="p-4 space-y-6">
-      {/* Updated Hero Section with User Photo */}
+      {/* Hero Section */}
       <div className="relative h-64 rounded-2xl overflow-hidden mb-6 shadow-md bg-stone-200">
         <img 
           src="/silke.jpg" 
@@ -665,9 +687,8 @@ const GuideView = ({ showInstallGuide }: any) => {
             e.target.style.display = 'none';
           }}
         />
-        {/* Fallback if image fails */}
         <div className="absolute inset-0 flex items-center justify-center -z-10">
-             <Flower2 size={64} style={{ color: BRAND.teal }} />
+              <Flower2 size={64} style={{ color: BRAND.teal }} />
         </div>
         
         <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent flex items-end p-6">
@@ -784,6 +805,12 @@ export default function HaltApp() {
     if (typeof window === 'undefined') return;
 
     const initAuth = async () => {
+      // FIX: Check if auth is initialized before using
+      if (!auth) {
+         console.warn("Auth not initialized yet");
+         return;
+      }
+      
       if (typeof (window as any).__initial_auth_token !== 'undefined' && (window as any).__initial_auth_token) {
         await signInWithCustomToken(auth, (window as any).__initial_auth_token);
       } else {
@@ -793,10 +820,12 @@ export default function HaltApp() {
     
     try {
       initAuth();
-      const unsubscribe = onAuthStateChanged(auth, setUser);
-      return () => unsubscribe();
+      if (auth) {
+        const unsubscribe = onAuthStateChanged(auth, setUser);
+        return () => unsubscribe();
+      }
     } catch (e) {
-      console.log('Auth skipped in server context');
+      console.log('Auth skipped or failed');
     }
   }, []);
 
@@ -804,7 +833,6 @@ export default function HaltApp() {
     setCheckInModal({ isOpen: true, time, entry });
   };
 
-  // Prevent hydration mismatch by not rendering until client-side
   if (!isMounted) return null;
 
   if (!user) return (
