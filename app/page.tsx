@@ -39,17 +39,6 @@ import {
   Download
 } from 'lucide-react';
 
-// --- TypeScript Definitions (Fixes the red errors) ---
-declare global {
-  interface Window {
-    __firebase_config?: string;
-    __app_id?: string;
-    __initial_auth_token?: string;
-  }
-}
-
-// --- Firebase Configuration ---
-
 // 1. LOCAL CONFIGURATION (For when you deploy to Vercel/Netlify)
 // You must replace these placeholders with your actual Firebase project keys.
 const localFirebaseConfig = {
@@ -61,44 +50,25 @@ const localFirebaseConfig = {
   appId: "1:370897190284:web:197b3d8220e3ed1d9f6aa9"
 };
 
-// 2. INITIALIZATION LOGIC
-// We use 'any' type here to prevent TypeScript strict mode errors
+// --- Initialization Logic ---
 let app: any = null;
 let auth: any = null;
 let db: any = null;
-let appId = 'halt-journal'; 
+const appId = 'halt-journal-production'; // Hardcoded ID for stability
 
 if (typeof window !== 'undefined') {
   try {
-    let configToUse = localFirebaseConfig;
-
-    // Check if we are running in the AI Previewer
-    if (typeof window.__firebase_config !== 'undefined') {
-       try {
-         configToUse = JSON.parse(window.__firebase_config || '{}');
-         if (window.__app_id) {
-           appId = window.__app_id.replace(/[^a-zA-Z0-9_-]/g, '_');
-         }
-       } catch (err) {
-         console.error("Error parsing preview config", err);
-       }
-    }
-
-    // Initialize Firebase (preventing duplicates)
     if (!getApps().length) {
-      app = initializeApp(configToUse);
+      app = initializeApp(firebaseConfig);
     } else {
       app = getApp();
     }
-
     auth = getAuth(app);
     db = getFirestore(app);
-
   } catch (e) {
-    console.error("Firebase initialization error:", e);
+    console.error("Firebase init error:", e);
   }
 }
-
 
 // --- Branding Constants ---
 const BRAND = {
@@ -112,7 +82,6 @@ const BRAND = {
 
 // --- Components ---
 
-// 1. Install Banner Component
 const InstallBanner = ({ onOpenInstallGuide }: { onOpenInstallGuide: () => void }) => {
   const [isStandalone, setIsStandalone] = useState(false);
 
@@ -149,7 +118,6 @@ const InstallBanner = ({ onOpenInstallGuide }: { onOpenInstallGuide: () => void 
   );
 };
 
-// 2. Install Modal
 const InstallModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) => {
   if (!isOpen) return null;
 
@@ -206,38 +174,8 @@ const InstallModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
   );
 };
 
-// 3. Navigation / Layout
 const Layout = ({ children, user, activeTab, setActiveTab, showInstallGuide }: any) => (
   <div className="min-h-screen font-poppins flex flex-col max-w-md mx-auto shadow-2xl border-x border-stone-200" style={{ backgroundColor: BRAND.cream, color: BRAND.darkGrey }}>
-    {/* Google Fonts Import via dangerouslySetInnerHTML to avoid 'jsx' attribute errors */}
-    <style dangerouslySetInnerHTML={{__html: `
-        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Poppins:wght@300;400;500;600&family=Sacramento&display=swap');
-        
-        .font-playfair { font-family: 'Playfair Display', serif; }
-        .font-poppins { font-family: 'Poppins', sans-serif; }
-        .font-script { font-family: 'Sacramento', cursive; }
-        
-        /* Custom scrollbar for webkit */
-        ::-webkit-scrollbar { width: 6px; }
-        ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: #ddd; border-radius: 3px; }
-
-        @keyframes slide-up {
-          from { transform: translateY(100%); }
-          to { transform: translateY(0); }
-        }
-        .animate-slide-up {
-          animation: slide-up 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        @keyframes fade-in {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        .animate-fade-in {
-          animation: fade-in 0.3s ease-out;
-        }
-    `}} />
-
     {/* Header with Logo Reconstruction */}
     <header className="bg-white p-4 sticky top-0 z-10 border-b border-stone-100 flex justify-center items-center h-20">
       <div className="flex items-center gap-3">
@@ -295,9 +233,7 @@ const NavBtn = ({ icon: Icon, label, active, onClick }: any) => (
   </button>
 );
 
-// 4. Today's Dashboard
 const TodayView = ({ userId, onCheckIn }: any) => {
-  // Use state for dateKey to avoid hydration mismatch
   const [dateKey, setDateKey] = useState('');
   const [entries, setEntries] = useState<any>({});
   const [loading, setLoading] = useState(true);
@@ -406,7 +342,6 @@ const TodayView = ({ userId, onCheckIn }: any) => {
   );
 };
 
-// 5. Check-In Flow Modal
 const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any) => {
   const [step, setStep] = useState(1);
   const [note, setNote] = useState(existingEntry?.note || '');
@@ -447,8 +382,6 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
   return (
     <div className="fixed inset-0 z-50 bg-stone-900/40 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 font-poppins">
       <div className="bg-white w-full max-w-md h-[90vh] sm:h-auto sm:rounded-3xl rounded-t-3xl flex flex-col shadow-2xl overflow-hidden animate-slide-up">
-        
-        {/* Header */}
         <div className="p-4 border-b border-stone-100 flex justify-between items-center">
           <button onClick={() => step > 1 ? setStep(step - 1) : onClose()} className="p-2 text-stone-400 hover:text-stone-800">
             <ChevronLeft />
@@ -459,7 +392,6 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
           </button>
         </div>
 
-        {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">
           {step === 1 && (
             <div className="space-y-6 animate-fade-in">
@@ -512,9 +444,7 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="I'm feeling..."
-                // FIX: Moved custom color logic into the className using Tailwind's arbitrary values
                 className={`w-full h-32 p-4 border-0 rounded-xl placeholder:text-stone-400 focus:ring-2 transition-all resize-none focus:ring-[${BRAND.teal}]`}
-                // FIX: Removed 'ringColor' which was causing the crash
                 style={{ backgroundColor: BRAND.cream, color: BRAND.darkGrey }}
               />
 
@@ -541,7 +471,6 @@ const HaltItem = ({ letter, question }: any) => (
   </div>
 );
 
-// 6. History / Journal View
 const JournalView = ({ userId }: any) => {
   const [entries, setEntries] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -613,7 +542,6 @@ const JournalView = ({ userId }: any) => {
   );
 };
 
-// 7. Guidance / Mindset View
 const GuideView = ({ showInstallGuide }: any) => {
   const [permission, setPermission] = useState('default');
 
@@ -653,7 +581,6 @@ const GuideView = ({ showInstallGuide }: any) => {
 
   return (
     <div className="p-4 space-y-6">
-      {/* Updated Hero Section with User Photo */}
       <div className="relative h-64 rounded-2xl overflow-hidden mb-6 shadow-md bg-stone-200">
         <img 
           src="/silke.jpg" 
@@ -665,7 +592,6 @@ const GuideView = ({ showInstallGuide }: any) => {
             e.target.style.display = 'none';
           }}
         />
-        {/* Fallback if image fails */}
         <div className="absolute inset-0 flex items-center justify-center -z-10">
              <Flower2 size={64} style={{ color: BRAND.teal }} />
         </div>
@@ -675,7 +601,6 @@ const GuideView = ({ showInstallGuide }: any) => {
         </div>
       </div>
 
-      {/* Reminders Section */}
       <section className="bg-white border border-stone-100 rounded-2xl p-5 shadow-sm">
         <div className="flex items-center gap-3 mb-4">
           <div className="p-2 rounded-lg" style={{ backgroundColor: `${BRAND.yellow}30` }}>
@@ -736,7 +661,6 @@ const GuideView = ({ showInstallGuide }: any) => {
         </div>
       </section>
 
-      {/* Install Guide Button */}
       <section className="bg-white border border-stone-100 rounded-2xl p-5 mt-6 shadow-sm">
         <div className="flex items-center gap-3 mb-3">
           <div className="p-2 rounded-lg" style={{ backgroundColor: `${BRAND.orange}20` }}>
@@ -770,8 +694,6 @@ const GuideView = ({ showInstallGuide }: any) => {
   );
 };
 
-// --- Main App ---
-
 export default function HaltApp() {
   const [user, setUser] = useState<any>(null);
   const [activeTab, setActiveTab] = useState('today');
@@ -784,10 +706,10 @@ export default function HaltApp() {
     if (typeof window === 'undefined') return;
 
     const initAuth = async () => {
-      if (typeof (window as any).__initial_auth_token !== 'undefined' && (window as any).__initial_auth_token) {
-        await signInWithCustomToken(auth, (window as any).__initial_auth_token);
-      } else {
+      try {
         await signInAnonymously(auth);
+      } catch (e) {
+        console.error("Auth Error", e);
       }
     };
     
@@ -804,7 +726,6 @@ export default function HaltApp() {
     setCheckInModal({ isOpen: true, time, entry });
   };
 
-  // Prevent hydration mismatch by not rendering until client-side
   if (!isMounted) return null;
 
   if (!user) return (
