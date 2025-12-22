@@ -429,10 +429,14 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
 
   if (!isOpen) return null;
 
-  const handleSave = async () => {
-    // FIX: Added guard for db
+const handleSave = async () => {
+    // 1. Safety Checks
     if (!db) {
-      alert("Cannot save right now - database not connected.");
+      alert("Cannot save: Database not connected.");
+      return;
+    }
+    if (!userId) {
+      alert("Cannot save: User ID is missing. Please refresh the page.");
       return;
     }
 
@@ -441,6 +445,9 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
     const docId = `${dateKey}-${timeOfDay}`;
     
     try {
+      // 2. Debugging Log (Check your browser console if the alert isn't clear)
+      console.log(`Saving to path: artifacts/${appId}/users/${userId}/checkins/${docId}`);
+      
       await setDoc(doc(db, 'artifacts', appId, 'users', userId, 'checkins', docId), {
         date: dateKey,
         timeOfDay,
@@ -449,9 +456,11 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
         timestamp: serverTimestamp()
       });
       onClose();
-    } catch (e) {
-      console.error("Error saving", e);
-      alert("Error saving check-in. Please try again.");
+    } catch (e: any) {
+      console.error("Full save error:", e);
+      // 3. SHOW THE REAL ERROR
+      // This will pop up with the specific reason (e.g. "Missing or insufficient permissions")
+      alert(`Save failed: ${e.message}`); 
     } finally {
       setIsSaving(false);
     }
