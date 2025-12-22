@@ -59,7 +59,7 @@ const appId = 'halt-journal-production'; // Hardcoded ID for stability
 if (typeof window !== 'undefined') {
   try {
     if (!getApps().length) {
-      app = initializeApp(firebaseConfig);
+      app = initializeApp(localFirebaseConfig);
     } else {
       app = getApp();
     }
