@@ -14,61 +14,106 @@ import {
   doc, 
   setDoc, 
   onSnapshot, 
-  query, 
-  orderBy, 
-  serverTimestamp,
-  limit
+  serverTimestamp
 } from 'firebase/firestore';
 import { 
-  Heart, 
   Sun, 
   Moon, 
   BookOpen, 
   Calendar as CalendarIcon, 
-  PenLine, 
   X, 
   ChevronLeft, 
-  ChevronRight,
   Flower2,
   Smartphone,
-  Share,
-  MoreVertical,
-  Bell,
-  Download
+  Download,
+  Apple,
+  Plus
 } from 'lucide-react';
 
-// --- Firebase Configuration ---
-// IMPORTANT: REPLACE THESE PLACEHOLDERS WITH YOUR ACTUAL FIREBASE KEYS
-const firebaseConfig = {
-  apiKey: "AIzaSyBzuuyFOT0CswIvgzj5tHGifNqDn2qijqA",
-  authDomain: "halt-journal.firebaseapp.com",
-  projectId: "halt-journal",
-  storageBucket: "halt-journal.firebasestorage.app",
-  messagingSenderId: "370897190284",
-  appId: "1:370897190284:web:197b3d8220e3ed1d9f6aa9"
+// Optional ambient globals provided in preview environments (declared for TypeScript safety in VS Code)
+declare const __firebase_config: string | undefined;
+declare const __app_id: string | undefined;
+declare const __initial_auth_token: string | undefined;
 
+// --- Firebase Configuration ---
+// IMPORTANT: PASTE YOUR ACTUAL FIREBASE KEYS HERE WHEN DEPLOYING FROM VS CODE
+const productionFirebaseConfig = {
+  apiKey: "AIzaSy...", // Paste your real API Key here
+  authDomain: "halt-journal.firebaseapp.com", // Paste your real Auth Domain here
+  projectId: "halt-journal", // Paste your real Project ID here
+  storageBucket: "halt-journal.appspot.com", // Paste your real Storage Bucket here
+  messagingSenderId: "...", // Paste your real Sender ID here
+  appId: "..." // Paste your real App ID here
 };
+
+// Resolve runtime config (uses environment config if available, otherwise productionFirebaseConfig)
+const resolvedFirebaseConfig = (() => {
+  try {
+    if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+      return JSON.parse(__firebase_config);
+    }
+  } catch (e) {
+    console.warn("Could not parse environment Firebase config:", e);
+  }
+  return productionFirebaseConfig;
+})();
+
+// Verify that the API key is real and not a placeholder like "AIzaSy..."
+const hasValidFirebaseConfig = Boolean(
+  resolvedFirebaseConfig?.apiKey &&
+  typeof resolvedFirebaseConfig.apiKey === 'string' &&
+  !resolvedFirebaseConfig.apiKey.includes('...') &&
+  resolvedFirebaseConfig.apiKey.length > 15
+);
 
 // --- Initialization Logic ---
 let app: any = null;
 let auth: any = null;
 let db: any = null;
-const appId = 'halt-journal-production'; 
+const rawAppId = typeof __app_id !== 'undefined' && __app_id ? __app_id : 'halt-journal-production';
+const appId = rawAppId.replace(/[^a-zA-Z0-9_-]/g, '_');
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && hasValidFirebaseConfig) {
   try {
     if (!getApps().length) {
-      app = initializeApp(firebaseConfig);
+      app = initializeApp(resolvedFirebaseConfig);
     } else {
       app = getApp();
     }
     auth = getAuth(app);
     db = getFirestore(app);
   } catch (e) {
-    console.error("Firebase init error:", e);
+    console.warn("Firebase init skipped:", e);
   }
 }
 
+// --- Local Preview Storage Helpers (Fallback when placeholder keys are used) ---
+const LOCAL_PREVIEW_USER_ID = 'local-preview-user';
+const LOCAL_STORAGE_KEY = 'halt_journal_preview_checkins';
+
+const readLocalCheckins = (): Record<string, any> => {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+};
+
+const writeLocalCheckin = (docId: string, entryData: any) => {
+  if (typeof window === 'undefined') return;
+  try {
+    const current = readLocalCheckins();
+    current[docId] = entryData;
+    window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(current));
+    window.dispatchEvent(new Event('halt-local-checkin-updated'));
+  } catch (e) {
+    console.warn("Local preview save failed:", e);
+  }
+};
+
+// --- Brand Design Tokens ---
 const BRAND = {
   orange: '#ff8e00',
   yellow: '#fff001',
@@ -78,7 +123,12 @@ const BRAND = {
   white: '#ffffff'
 };
 
+// Ordered list of the 5 daily snack keys
+const SNACK_KEYS = ['snack1', 'snack2', 'snack3', 'snack4', 'snack5'];
+
 // --- Helper Functions ---
+
+// Returns YYYY-MM-DD formatted string in the user's local device timezone
 const getLocalDateKey = () => {
   const date = new Date();
   const year = date.getFullYear();
@@ -87,10 +137,34 @@ const getLocalDateKey = () => {
   return `${year}-${month}-${day}`;
 };
 
+// Converts internal timeOfDay keys (e.g., 'snack1') into friendly display labels ('Snack 1')
+const formatTimeOfDay = (timeOfDay: string | null) => {
+  if (!timeOfDay) return '';
+  if (timeOfDay.startsWith('snack')) {
+    const num = timeOfDay.replace('snack', '');
+    return `Snack ${num}`;
+  }
+  return timeOfDay.charAt(0).toUpperCase() + timeOfDay.slice(1);
+};
+
+// Defines a clean display sort order for entries within a single day in Journal history
+const ENTRY_ORDER: Record<string, number> = {
+  morning: 1,
+  afternoon: 2,
+  evening: 3,
+  snack1: 4,
+  snack2: 5,
+  snack3: 6,
+  snack4: 7,
+  snack5: 8
+};
+
 // --- Components ---
 
+// Banner prompting mobile browser users to save the PWA to their home screen
 const InstallBanner = ({ onOpenInstallGuide }: { onOpenInstallGuide: () => void }) => {
   const [isStandalone, setIsStandalone] = useState(false);
+
   useEffect(() => {
     const checkStandalone = () => {
       return (window.matchMedia('(display-mode: standalone)').matches) || 
@@ -98,7 +172,9 @@ const InstallBanner = ({ onOpenInstallGuide }: { onOpenInstallGuide: () => void 
     };
     setIsStandalone(checkStandalone());
   }, []);
+
   if (isStandalone) return null;
+
   return (
     <div className="fixed bottom-24 left-4 right-4 text-white p-4 rounded-xl shadow-xl z-30 flex items-center justify-between" style={{ backgroundColor: BRAND.darkGrey }}>
       <div className="flex items-center gap-3">
@@ -113,6 +189,7 @@ const InstallBanner = ({ onOpenInstallGuide }: { onOpenInstallGuide: () => void 
   );
 };
 
+// Modal with iOS Safari and Android Chrome installation instructions
 const InstallModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) => {
   if (!isOpen) return null;
   return (
@@ -141,6 +218,7 @@ const InstallModal = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => voi
   );
 };
 
+// Main application shell with Silke's header branding and bottom navigation bar
 const Layout = ({ children, user, activeTab, setActiveTab, showInstallGuide }: any) => (
   <div className="min-h-screen font-poppins flex flex-col max-w-md mx-auto shadow-2xl border-x border-stone-200" style={{ backgroundColor: BRAND.cream, color: BRAND.darkGrey }}>
     <style dangerouslySetInnerHTML={{__html: `
@@ -158,7 +236,7 @@ const Layout = ({ children, user, activeTab, setActiveTab, showInstallGuide }: a
           <span className="text-[0.65rem] uppercase tracking-[0.15em] w-full text-center mt-[-4px]" style={{ color: BRAND.darkGrey }}>Certified Health Coach</span>
       </div>
     </header>
-    <main className="flex-1 overflow-y-auto pb-24 relative">{children}</main>
+    <main className="flex-1 overflow-y-auto pb-28 relative">{children}</main>
     <InstallBanner onOpenInstallGuide={showInstallGuide} />
     {user && (
       <nav className="bg-white border-t border-stone-100 fixed bottom-0 w-full max-w-md flex justify-around py-4 pb-8 z-20 text-xs font-medium">
@@ -177,6 +255,7 @@ const NavBtn = ({ icon: Icon, label, active, onClick }: any) => (
   </button>
 );
 
+// Daily check-in view with 3 main meal check-ins + progressive Snack Check-ins (up to 5)
 const TodayView = ({ userId, onCheckIn }: any) => {
   const [dateKey, setDateKey] = useState('');
   const [entries, setEntries] = useState<any>({});
@@ -187,9 +266,26 @@ const TodayView = ({ userId, onCheckIn }: any) => {
   }, []);
 
   useEffect(() => {
-    if (!userId || !dateKey || !db) return;
+    if (!userId || !dateKey) return;
+
+    // Local Preview Mode when placeholder Firebase keys are present
+    if (userId === LOCAL_PREVIEW_USER_ID || !db) {
+      const syncLocalToday = () => {
+        const allLocal = readLocalCheckins();
+        const todaysData: any = {};
+        Object.values(allLocal).forEach((data: any) => {
+          if (data?.date === dateKey) {
+            todaysData[data.timeOfDay] = data;
+          }
+        });
+        setEntries(todaysData);
+        setLoading(false);
+      };
+      syncLocalToday();
+      window.addEventListener('halt-local-checkin-updated', syncLocalToday);
+      return () => window.removeEventListener('halt-local-checkin-updated', syncLocalToday);
+    }
     
-    // Using required artifact path pattern
     const q = collection(db, 'artifacts', appId, 'users', userId, 'checkins');
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const todaysData: any = {};
@@ -208,6 +304,18 @@ const TodayView = ({ userId, onCheckIn }: any) => {
     return () => unsubscribe();
   }, [userId, dateKey]);
 
+  // Compute which snacks have been logged today and which slot is next
+  const completedSnacks = useMemo(() => {
+    return SNACK_KEYS
+      .filter((key) => !!entries[key])
+      .map((key) => ({ key, entry: entries[key] }));
+  }, [entries]);
+
+  const nextAvailableSnackKey = useMemo(() => {
+    return SNACK_KEYS.find((key) => !entries[key]) || null;
+  }, [entries]);
+
+  // Card component for Morning, Afternoon, and Evening
   const TimeCard = ({ time, icon: Icon, title, subtitle, iconColor, bgClass }: any) => {
     const entry = entries[time];
     const isComplete = !!entry;
@@ -219,7 +327,11 @@ const TodayView = ({ userId, onCheckIn }: any) => {
           <div className="flex-1">
             <h3 className="font-playfair text-xl font-bold mb-1" style={{ color: BRAND.darkGrey }}>{title}</h3>
             <p className="text-sm opacity-80">{subtitle}</p>
-            {isComplete && <div className="mt-2 p-3 rounded-lg border border-stone-100 italic text-sm" style={{ backgroundColor: BRAND.cream }}>"{entry.note}" {entry.emoji}</div>}
+            {isComplete && (
+              <div className="mt-2 p-3 rounded-lg border border-stone-100 italic text-sm" style={{ backgroundColor: BRAND.cream }}>
+                {entry.note ? `"${entry.note}" ` : ''}{entry.emoji}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -234,13 +346,87 @@ const TodayView = ({ userId, onCheckIn }: any) => {
         <h2 className="font-playfair text-3xl mb-3">Hello, friend.</h2>
         <p className="text-sm opacity-80 italic">Pause. Breathe. Check in.</p>
       </div>
+
+      {/* Main Daily Check-ins */}
       <TimeCard time="morning" icon={Sun} title="Morning" subtitle="Start with intention." iconColor={BRAND.orange} bgClass="bg-orange-50" />
       <TimeCard time="afternoon" icon={Sun} title="Afternoon" subtitle="Midday reset." iconColor="#eab308" bgClass="bg-yellow-50" />
       <TimeCard time="evening" icon={Moon} title="Evening" subtitle="Reflect before rest." iconColor={BRAND.darkGrey} bgClass="bg-slate-100" />
+
+      {/* Progressive Snack Check-ins Section (Option B: Up to 5 snacks) */}
+      <div className="mt-8 pt-6 border-t border-stone-200/70">
+        <div className="flex items-center justify-between mb-3 px-1">
+          <div>
+            <h3 className="font-playfair text-xl font-bold" style={{ color: BRAND.darkGrey }}>Snack Check-ins</h3>
+            <p className="text-xs opacity-75">Mindful pause whenever you have a snack.</p>
+          </div>
+          <span
+            className="text-xs font-semibold px-3 py-1 rounded-full bg-white border border-stone-200"
+            style={{ color: BRAND.darkGrey }}
+          >
+            {completedSnacks.length} / 5
+          </span>
+        </div>
+
+        {/* List of completed snacks for today (tappable to view or edit) */}
+        <div className="space-y-3 mb-4">
+          {completedSnacks.map(({ key, entry }) => (
+            <div
+              key={key}
+              onClick={() => onCheckIn(key, entry)}
+              className="relative overflow-hidden rounded-2xl p-5 transition-all cursor-pointer border border-transparent shadow-sm hover:shadow-md bg-white"
+            >
+              <div
+                className="absolute top-0 right-0 px-3 py-1 rounded-bl-xl text-xs font-bold uppercase text-white"
+                style={{ backgroundColor: BRAND.teal }}
+              >
+                Checked In
+              </div>
+              <div className="flex items-start gap-4">
+                <div className="p-3 rounded-xl bg-teal-50 opacity-60">
+                  <Apple size={22} style={{ color: BRAND.teal }} />
+                </div>
+                <div className="flex-1">
+                  <h4 className="font-playfair text-lg font-bold" style={{ color: BRAND.darkGrey }}>
+                    {formatTimeOfDay(key)}
+                  </h4>
+                  <div
+                    className="mt-2 p-3 rounded-lg border border-stone-100 italic text-sm"
+                    style={{ backgroundColor: BRAND.cream }}
+                  >
+                    {entry.note ? `"${entry.note}" ` : ''}{entry.emoji}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Progressive "+ Log a Snack" button (shown while fewer than 5 snacks are logged) */}
+        {nextAvailableSnackKey ? (
+          <button
+            onClick={() => onCheckIn(nextAvailableSnackKey, null)}
+            className="w-full py-4 px-5 rounded-2xl border-2 border-dashed bg-white/80 hover:bg-white transition-all flex items-center justify-center gap-2 font-semibold text-sm shadow-sm"
+            style={{ borderColor: BRAND.teal, color: BRAND.darkGrey }}
+          >
+            <span
+              className="p-1.5 rounded-full text-white flex items-center justify-center"
+              style={{ backgroundColor: BRAND.teal }}
+            >
+              <Plus size={16} strokeWidth={3} />
+            </span>
+            <span>Log a Snack ({formatTimeOfDay(nextAvailableSnackKey)})</span>
+          </button>
+        ) : (
+          <div className="text-center py-3 px-4 rounded-xl bg-white/70 border border-stone-100 text-xs italic opacity-80">
+            All 5 snack check-ins completed for today. Tap any snack above to edit.
+          </div>
+        )}
+      </div>
     </div>
   );
 };
 
+// Two-step H.A.L.T. reflection & note/emoji check-in modal
 const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any) => {
   const [step, setStep] = useState(1);
   const [note, setNote] = useState(existingEntry?.note || '');
@@ -256,11 +442,23 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
   }, [isOpen, existingEntry]);
 
   const handleSave = async () => {
-    if (!userId || !db) return;
+    if (!userId || !timeOfDay) return;
     setIsSaving(true);
     const dateKey = getLocalDateKey();
     const docId = `${dateKey}-${timeOfDay}`;
     try {
+      if (userId === LOCAL_PREVIEW_USER_ID || !db) {
+        writeLocalCheckin(docId, {
+          date: dateKey,
+          timeOfDay,
+          note,
+          emoji,
+          timestamp: Date.now()
+        });
+        onClose();
+        return;
+      }
+
       await setDoc(doc(db, 'artifacts', appId, 'users', userId, 'checkins', docId), {
         date: dateKey,
         timeOfDay,
@@ -283,7 +481,7 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
       <div className="bg-white w-full max-w-md h-[80vh] sm:h-auto sm:rounded-3xl rounded-t-3xl flex flex-col shadow-2xl p-6">
         <div className="flex justify-between items-center mb-6">
             <button onClick={() => step > 1 ? setStep(step - 1) : onClose()} className="p-2"><ChevronLeft /></button>
-            <span className="font-bold font-playfair text-lg capitalize">{timeOfDay} Check-in</span>
+            <span className="font-bold font-playfair text-lg">{formatTimeOfDay(timeOfDay)} Check-in</span>
             <button onClick={onClose} className="p-2"><X /></button>
         </div>
         {step === 1 ? (
@@ -313,21 +511,43 @@ const CheckInModal = ({ isOpen, onClose, timeOfDay, userId, existingEntry }: any
   );
 };
 
+// Historical journal entries grouped by local date and sorted neatly within each day
 const JournalView = ({ userId }: any) => {
   const [entries, setEntries] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!userId || !db) return;
+    if (!userId) return;
+
+    const sortEntries = (data: any[]) => {
+      data.sort((a, b) => {
+        const dateDiff = (b.date || '').localeCompare(a.date || '');
+        if (dateDiff !== 0) return dateDiff;
+        const orderA = ENTRY_ORDER[a.timeOfDay] || 99;
+        const orderB = ENTRY_ORDER[b.timeOfDay] || 99;
+        return orderA - orderB;
+      });
+      return data.slice(0, 120);
+    };
+
+    // Local Preview Mode when placeholder Firebase keys are present
+    if (userId === LOCAL_PREVIEW_USER_ID || !db) {
+      const syncLocalHistory = () => {
+        const allLocal = Object.values(readLocalCheckins());
+        setEntries(sortEntries(allLocal));
+        setLoading(false);
+      };
+      syncLocalHistory();
+      window.addEventListener('halt-local-checkin-updated', syncLocalHistory);
+      return () => window.removeEventListener('halt-local-checkin-updated', syncLocalHistory);
+    }
     
-    // Using required artifact path pattern
     const q = collection(db, 'artifacts', appId, 'users', userId, 'checkins');
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const data: any[] = [];
       snapshot.forEach((doc) => data.push(doc.data()));
-      // Sort in memory as per Rule 2
-      data.sort((a, b) => b.date.localeCompare(a.date));
-      setEntries(data.slice(0, 60));
+      // Sort descending by date, then by logical check-in order within the same day
+      setEntries(sortEntries(data));
       setLoading(false);
     }, (error) => {
       console.error("Journal snapshot error:", error);
@@ -359,8 +579,8 @@ const JournalView = ({ userId }: any) => {
             <div className="space-y-3">
               {grouped[date].map((e: any, i: number) => (
                 <div key={i} className="flex gap-3 text-sm">
-                  <span className="capitalize w-16 opacity-50">{e.timeOfDay}</span>
-                  <span>{e.emoji} {e.note}</span>
+                  <span className="w-20 shrink-0 opacity-60 font-medium">{formatTimeOfDay(e.timeOfDay)}</span>
+                  <span className="flex-1">{e.emoji} {e.note}</span>
                 </div>
               ))}
             </div>
@@ -371,6 +591,7 @@ const JournalView = ({ userId }: any) => {
   );
 };
 
+// Coaching guidance tab with Silke's photo and install instructions trigger
 const GuideView = ({ showInstallGuide }: any) => (
   <div className="p-4 space-y-6">
     <div className="h-48 rounded-2xl bg-stone-200 overflow-hidden relative">
@@ -387,25 +608,44 @@ const GuideView = ({ showInstallGuide }: any) => (
   </div>
 );
 
+// Root application component handling anonymous authentication and modal states
 export default function HaltApp() {
   const [user, setUser] = useState<any>(null);
   const [activeTab, setActiveTab] = useState('today');
-  const [checkInModal, setCheckInModal] = useState({ isOpen: false, time: null, entry: null });
+  const [checkInModal, setCheckInModal] = useState<{ isOpen: boolean; time: string | null; entry: any }>({
+    isOpen: false,
+    time: null,
+    entry: null
+  });
   const [showInstallModal, setShowInstallModal] = useState(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !auth) return;
+    if (typeof window === 'undefined') return;
+
+    // Fall back cleanly to local preview mode if placeholder keys ("AIzaSy...") are still present
+    if (!hasValidFirebaseConfig || !auth) {
+      setUser({ uid: LOCAL_PREVIEW_USER_ID, isAnonymous: true });
+      return;
+    }
     
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      if (firebaseUser) setUser(firebaseUser);
+    });
+
     const initAuth = async () => {
       try {
-        await signInAnonymously(auth);
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
       } catch (e) {
-        console.error("Authentication failed:", e);
+        console.warn("Firebase auth unavailable, using local preview storage:", e);
+        setUser({ uid: LOCAL_PREVIEW_USER_ID, isAnonymous: true });
       }
     };
 
     initAuth();
-    const unsubscribe = onAuthStateChanged(auth, setUser);
     return () => unsubscribe();
   }, []);
 
@@ -420,7 +660,7 @@ export default function HaltApp() {
 
   return (
     <Layout user={user} activeTab={activeTab} setActiveTab={setActiveTab} showInstallGuide={() => setShowInstallModal(true)}>
-      {activeTab === 'today' && <TodayView userId={user.uid} onCheckIn={(t: any, e: any) => setCheckInModal({ isOpen: true, time: t, entry: e })} />}
+      {activeTab === 'today' && <TodayView userId={user.uid} onCheckIn={(t: string, e: any) => setCheckInModal({ isOpen: true, time: t, entry: e })} />}
       {activeTab === 'journal' && <JournalView userId={user.uid} />}
       {activeTab === 'guide' && <GuideView showInstallGuide={() => setShowInstallModal(true)} />}
       <CheckInModal isOpen={checkInModal.isOpen} timeOfDay={checkInModal.time} existingEntry={checkInModal.entry} userId={user.uid} onClose={() => setCheckInModal({ ...checkInModal, isOpen: false })} />
